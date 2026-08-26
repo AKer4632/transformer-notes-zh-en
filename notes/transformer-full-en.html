@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Transformer: Zero to Mastery (15 chapters)</title><style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family:'Segoe UI',Arial,sans-serif; background:#fff; color:#1a202c; padding:50px 60px; max-width:920px; margin:0 auto; line-height:1.8; }
+h1 { font-size:28px; border-bottom:3px solid #2b6cb0; padding-bottom:12px; margin-bottom:8px; }
+.meta { color:#888; font-size:12px; margin-bottom:34px; }
+h2 { font-size:20px; color:#fff; background:linear-gradient(90deg,#2b6cb0,#4299e1); padding:8px 16px; border-radius:6px; margin:36px 0 14px; }
+h3 { font-size:16px; color:#2c5282; margin:20px 0 8px; padding-left:10px; border-left:4px solid #90cdf4; }
+p { margin:9px 0; font-size:14px; text-align:justify; }
+.formula { background:#f7fafc; border:1px solid #e2e8f0; border-radius:8px; padding:13px 18px; margin:12px 0; font-family:'Cambria Math',serif; font-size:15.5px; text-align:center; }
+.note { background:#fffbeb; border-left:4px solid #f59e0b; padding:11px 15px; margin:13px 0; font-size:13px; }
+.step { background:#f0f7ff; border-radius:8px; padding:14px 18px; margin:11px 0; font-size:13.5px; }
+.step b { color:#2b6cb0; }
+.warn { background:#fff5f5; border-left:4px solid #fc8181; padding:11px 15px; margin:13px 0; font-size:13px; }
+table { border-collapse:collapse; width:100%; margin:13px 0; font-size:13px; }
+th,td { border:1px solid #cbd5e0; padding:7px 11px; text-align:left; }
+th { background:#edf2f7; }
+.foot { margin-top:40px; padding-top:14px; border-top:1px dashed #ccc; color:#999; font-size:11px; text-align:center; }
+</style></head><body>
+
+<h1>Transformer: Zero to Mastery</h1>
+<div class="meta">Full English edition &middot; 15 chapters &middot; 2026-08</div>
+
+<h2>1. Prerequisites: Minimal Math</h2>
+<h3>1.1 Vectors and Dot Product</h3>
+<p>A vector is a list of numbers. Dot product multiplies element-wise and sums. Geometrically it measures <b>similarity of direction</b>: larger means more aligned, zero means perpendicular, negative means opposite. All attention relevance scoring is dot products.</p>
+<h3>1.2 Matrix Multiplication</h3>
+<p>Batched dot products. C[i][j] equals the dot product of A row i with B column j. GPUs are fast because they compute thousands of dot products in parallel.</p>
+<h3>1.3 Softmax</h3>
+<div class="formula">softmax(z)_i = e^(z_i) / SUM_j e^(z_j)</div>
+<p>Converts arbitrary scores into a normalized probability distribution while preserving order. Large scores dominate; small ones shrink toward zero.</p>
+
+<h2>2. Neural Networks in Three Minutes</h2>
+<p>A neuron computes a weighted sum plus bias, then applies a nonlinearity: y = sigma(Wx + b). Without nonlinearity, stacked layers collapse into one linear layer.</p>
+<p>The training loop: forward pass, loss, backpropagation (chain rule computing each parameter's contribution to error), gradient descent update. Repeat millions of times.</p>
+
+<h2>3. Word Embeddings</h2>
+<p>An embedding matrix maps each vocabulary word to a dense vector (e.g., 50k rows x 512 dims), randomly initialized and learned during training. Learned embeddings exhibit semantic geometry: king - man + woman is close to queen.</p>
+<p>Transformer input = word embedding + position embedding.</p>
+
+<h2>4. Intuition for Attention</h2>
+<p>In "The cat chased it, its own tail", what does "it" refer to? Attention lets the "it" position query the whole sentence, discover that "cat" is most relevant, and absorb its information.</p>
+<div class="note"><b>Library analogy:</b> Query = the topic you search for. Key = each book's index label. Value = the book's actual content. You match your topic against all labels (similarity), then read top matches proportionally.</div>
+
+<h2>5. Scaled Dot-Product Attention</h2>
+<div class="formula">Q = XW_Q, K = XW_K, V = XW_V</div>
+<div class="formula">scores = QK^T (n by n matrix; entry [i][j] = relevance of word i to word j)</div>
+<div class="formula">Attention(Q,K,V) = softmax(QK^T / sqrt(d_k)) V</div>
+<p>Dividing by sqrt(d_k) keeps score variance near 1, preventing softmax saturation and vanishing gradients — a purely numerical stabilization trick.</p>
+<div class="warn"><b>Causal mask (decoder only)</b>: generation tasks forbid looking ahead. Implementation: set upper-triangle scores to -infinity so softmax turns those weights to exactly zero.</div>
+
+<h2>6. Multi-Head Attention</h2>
+<div class="formula">MHA(Q,K,V) = Concat(head_1, ..., head_h) W_O</div>
+<p>Split Q, K, V into h slices along the feature dimension, run attention independently per slice, concatenate outputs, then apply one final linear map. Different heads specialize in different patterns: syntax, coreference, positional proximity — with substantial redundancy across heads (motivating GQA compression).</p>
+
+<h2>7. Positional Encodings: Four Families</h2>
+<table><tr><th>Scheme</th><th>Idea</th><th>Used by</th><th>Notes</th></tr>
+<tr><td>Sinusoidal</td><td>sin/cos waves at different frequencies</td><td>Original paper</td><td>No training needed; extrapolates</td></tr>
+<tr><td>Learned</td><td>One trainable vector per position</td><td>BERT, GPT-2</td><td>Fixed maximum length</td></tr>
+<tr><td>RoPE</td><td>Rotates position information into Q/K angles</td><td>LLaMA, Qwen</td><td>Natural relative positions; extendable via interpolation</td></tr>
+<tr><td>ALiBi</td><td>Adds distance penalty to attention scores</td><td>BLOOM</td><td>Simple; strong extrapolation</td></tr></table>
+<p>RoPE dominates modern LLMs. NTK interpolation or YaRN extends models trained at 4K-8K contexts beyond 128K.</p>
+
+<h2>8. Full Architecture</h2>
+<h3>8.1 Encoder layer (stacked N times)</h3>
+<div class="step"><b>Step 1 Multi-head self-attention</b> then residual connection + LayerNorm.<br><b>Step 2 Feed-forward network</b> (two-layer MLP, typically 4x expansion, GELU or SwiGLU activation) then residual + LayerNorm.</div>
+<p>Residual connections let gradients flow directly to bottom layers, essential for training deep stacks. Modern models use Pre-Norm for stability.</p>
+<h3>8.2 Why FFN matters</h3>
+<p>Attention transports information between positions; the FFN processes it per-position. The FFN holds roughly two-thirds of all parameters and research suggests it stores much of the model's factual knowledge.</p>
+<h3>8.3 Decoder layer</h3>
+<div class="step"><b>Step 1 Masked self-attention</b> (causal).<br><b>Step 2 Cross-attention</b> (Q from decoder stream, K/V from encoder output — consulting the source during generation).<br><b>Step 3 Feed-forward network.</b></div>
+<h3>8.4 Mixture of Experts</h3>
+<p>MoE replaces each FFN with N expert FFNs; a router sends every token to just 2 experts. Total parameters become huge (e.g., 2.4T) while active parameters stay small (e.g., 95B), decoupling capacity from compute. DeepSeek-V3 and Qwen large variants follow this design.</p>
+
+<h2>9. Training Details</h2>
+<p><b>Objective</b>: maximize log-likelihood of next tokens. Loss is cross entropy: L = -SUM log P(x_i | x_lt_i).</p>
+<p><b>Optimizer</b>: AdamW everywhere (beta1=0.9, beta2=0.95, weight decay 0.1). <b>Schedule</b>: linear warmup over the first 0.5-2% of steps, then cosine decay down to about 10% of peak learning rate.</p>
+<div class="step"><b>Stability kit:</b> gradient clipping (rescale when norm exceeds 1.0); dropout (usually 0 during pretraining, enabled for fine-tuning); mixed precision (BF16 for compute, FP32 master weights).</div>
+
+<h2>10. Three Families</h2>
+<table><tr><th></th><th>BERT (encoder)</th><th>GPT (decoder)</th><th>T5 (encoder-decoder)</th></tr>
+<tr><td>Attention</td><td>Bidirectional</td><td>Causal unidirectional</td><td>Mixed</td></tr>
+<tr><td>Pretraining objective</td><td>Masked language modeling</td><td>Next-token prediction</td><td>Span denoising</td></tr>
+<tr><td>Strengths</td><td>Understanding: classification, retrieval, NER</td><td>Generation, dialogue, code</td><td>Translation, summarization</td></tr></table>
+<p>Nearly all modern LLMs (GPT, Claude, Gemini, Qwen, DeepSeek) are decoder-only: generation aligns naturally with chat, and the training objective matches inference behavior exactly.</p>
+
+<h2>11. Inference Optimization (Engineering Focus)</h2>
+<h3>11.1 KV Cache</h3>
+<p>During autoregressive generation, past tokens' K and V never change. Caching them avoids recomputation — trading memory (grows linearly with context) for speed.</p>
+<h3>11.2 Flash Attention</h3>
+<p>The bottleneck is HBM reads/writes, not arithmetic. Standard implementations materialize the full n-by-n score matrix. Flash Attention uses tiling plus online softmax to keep intermediates in on-chip SRAM. Mathematically identical, 2-4x faster, memory drops from O(n^2) to O(n). Standard equipment in modern frameworks.</p>
+<h3>11.3 MQA and GQA</h3>
+<p>KV cache too large? Let multiple query heads share K/V heads. MQA shares one group; GQA compromises with groups (e.g., 32 query heads sharing 8 KV groups). Quality nearly unchanged, memory and bandwidth drop several-fold — standard since LLaMA-2 70B.</p>
+<h3>11.4 More tools</h3>
+<div class="step"><b>PagedAttention</b> (vLLM): OS-style virtual memory for KV cache, doubling throughput.<br><b>Speculative decoding</b>: a small model drafts N tokens, the large model verifies them in parallel; 2-3x speedup when acceptance is high.<br><b>Quantization</b>: INT8/INT4 weight compression unlocks consumer-GPU inference of large models.</div>
+
+<h2>12. Post-Training Pipeline</h2>
+<div class="step"><b>1. SFT</b> (supervised fine-tuning): continue training on curated instruction-response pairs to teach format compliance.<br><b>2. RLHF</b>: humans rank model outputs, train a reward model from rankings, then PPO reinforcement learning steers the policy toward human preferences. Effective but notoriously hard to stabilize.<br><b>3. DPO</b> (Direct Preference Optimization): learns directly from preference pairs without an explicit reward model or PPO loop. Stable and simple; the open-source mainstream.</div>
+
+<h2>13. Beyond Attention: Linear Routes</h2>
+<table><tr><th>Model</th><th>Idea</th><th>State</th></tr>
+<tr><td>RWKV</td><td>Rewrites attention as recurrence; parallelizable training, O(1) inference</td><td>Fixed-size state matrix</td></tr>
+<tr><td>Mamba</td><td>Selective state space model (SSM) with input-dependent parameters</td><td>Fixed hidden state</td></tr>
+<tr><td>Sliding window</td><td>Each token attends only within a local window (Mistral)</td><td>Window size</td></tr></table>
+<p>Shared cost: fixed state means finite memory; details must fade over very long horizons. Transformers pay quadratic cost for perfect memory; linear routes trade finite memory for constant cost. No free lunch.</p>
+
+<h2>14. Vision Transformer</h2>
+<p>Split images into 16x16 patches, flatten each patch as a token, add position encodings, feed straight into a vanilla Transformer — that is ViT in its entirety. It proved Transformers are universal sequence modelers regardless of modality. Speech (Whisper), video, and proteins (AlphaFold2's Evoformer) followed the same path.</p>
+
+<h2>15. Suggested Learning Path</h2>
+<div class="step"><b>Step 1 Intuition</b>: read The Illustrated Transformer alongside this document.<br><b>Step 2 Build</b>: follow Karpathy's "Let's build GPT from scratch" and write a mini GPT (~300 lines of PyTorch) trained on a small corpus. This step transforms understanding.<br><b>Step 3 Source code</b>: nanoGPT, then modeling_llama.py in HuggingFace transformers to see RoPE/GQA/SwiGLU in production form.<br><b>Step 4 Papers</b>: original paper, then GPT-2/3, InstructGPT (RLHF), Flash Attention, LLaMA series.<br><b>Step 5 Practice</b>: LoRA fine-tune a 7B model on consumer GPUs, or deploy inference with vLLM.</div>
+<div class="note">Rough timeline with programming background: steps 1-2 take about a week, step 3 another two, step 4 at leisure. <b>Writing code always beats reading ten more explainers.</b></div>
+
+<div class="foot">Transformer: Zero to Mastery &middot; AKer &middot; 2026-08-26 &middot; Companion to the basic notes</div>
+</body></html>
